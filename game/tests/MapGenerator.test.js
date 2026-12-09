@@ -53,3 +53,10 @@ it('风向箭头和四邻顺风判定一致', () => {
     ).toBe(false);
   }
 });
+it('遍历抽取区间，开局均为连续多格火场，排除单格河心岛',()=>{
+ for(let i=0;i<450;i++){
+  const r=new RescueRound({wind:'E',random:()=>(i+.5)/450});
+  expect(r.flames.length).toBeGreaterThanOrEqual(13);
+  expect(r.map.grid[10][11].burnStatus).toBe('unburned');
+ }
+});

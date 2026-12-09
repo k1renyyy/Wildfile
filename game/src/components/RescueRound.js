@@ -77,26 +77,41 @@ export function footprint(key, x, y, vertical) {
   return delta.map(([dx, dy]) => [x + dx, y + dy]);
 }
 
-// Flood from the outside before and after construction. Only newly disconnected
-// components containing live fire earn containment credit, including their interior fuel.
-function exterior(map) {
-  const seen = new Set(),
-    queue = [];
-  function add(t) {
-    if (open(t) && !seen.has(t)) {
-      seen.add(t);
-      queue.push(t);
-    }
+function reachable(map, seeds) {
+  const seen = new Set();
+  const queue = [];
+  function visit(tile) {
+    if (!open(tile) || seen.has(tile)) return;
+    seen.add(tile);
+    queue.push(tile);
   }
-  for (const row of map.grid)
-    for (const t of row)
-      if (!t.x || !t.y || t.x === map.width - 1 || t.y === map.height - 1)
-        add(t);
-  for (let i = 0; i < queue.length; i++)
-    for (const [dx, dy] of around)
-      add(map.grid[queue[i].y + dy]?.[queue[i].x + dx]);
+  seeds.forEach(visit);
+  for (let i = 0; i < queue.length; i++) {
+    const {x, y} = queue[i];
+    for (const [dx, dy] of around) visit(map.grid[y + dy]?.[x + dx]);
+  }
   return seen;
 }
+
+function exterior(map) {
+  return reachable(map, map.grid.flat().filter(t =>
+    t.x === 0 || t.y === 0 || t.x === map.width - 1 || t.y === map.height - 1
+  ));
+}
+
+// Ash can already have separated a tract from the map boundary. Within such a
+// tract, a line must split the burning pocket from a larger outside fuel area,
+// or remove its last accessible fuel. Simply narrowing a corridor earns no credit.
+function isolatedTracts(map, fires, outside) {
+  const byTile = new Map();
+  for (const fire of fires) {
+    if (outside.has(fire) || byTile.has(fire)) continue;
+    const tract = reachable(map, [fire]);
+    for (const t of tract) byTile.set(t, tract);
+  }
+  return byTile;
+}
+
 export class RescueRound {
   constructor({
     map = createMap(),
@@ -133,8 +148,7 @@ export class RescueRound {
     else this.seedFire();
   }
   seedFire() {
-    const options = this.map.grid
-      .flat()
+    const options = [...exterior(this.map)]
       .filter(
         (t) =>
           open(t) &&
@@ -239,25 +253,31 @@ export class RescueRound {
       .filter(Boolean);
     if (key === 'crew') {
       const before = exterior(this.map);
+      const fires = this.flames;
+      const priorTracts = isolatedTracts(this.map, fires, before);
       const built = tiles.filter(buildable);
       for (const t of built) {
         t.terrain = 'fire-break';
         t.fuel = 0;
       }
       const after = exterior(this.map);
-      const queue = this.flames.filter(
-        (t) => before.has(t) && !after.has(t) && !this.covered.has(t)
-      );
-      const sealed = queue.length > 0;
-      for (const t of queue) this.covered.add(t);
-      for (let i = 0; i < queue.length; i++)
-        for (const [dx, dy] of around) {
-          const n = this.map.grid[queue[i].y + dy]?.[queue[i].x + dx];
-          if (open(n) && !this.covered.has(n)) {
-            this.covered.add(n);
-            queue.push(n);
-          }
+      let sealed = false;
+      const inspected = new Set();
+      for (const fire of fires) {
+        if (this.covered.has(fire) || inspected.has(fire) || after.has(fire)) continue;
+        const pocket = reachable(this.map, [fire]);
+        for (const tile of pocket) inspected.add(tile);
+        let closed = before.has(fire);
+        const prior = priorTracts.get(fire);
+        if (prior && built.some(t => prior.has(t))) {
+          const innerFuel = [...pocket].filter(buildable).length;
+          const outerFuel = [...prior].filter(t => !pocket.has(t) && buildable(t)).length;
+          closed = innerFuel === 0 || outerFuel > innerFuel;
         }
+        if (!closed) continue;
+        sealed = true;
+        for (const tile of pocket) this.covered.add(tile);
+      }
       this.events.push({
         type: 'line',
         built: built.length,

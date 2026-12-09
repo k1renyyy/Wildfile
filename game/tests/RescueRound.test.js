@@ -285,3 +285,8 @@ it('已有自然围合仍在别处铺线不能冒领功劳', () => {
   r.advance(STEP * 2);
   expect(r.result).toBe('natural');
 });
+it('焦土已使整片林地与地图边缘隔开，突击队仍可封住余火通往外侧林地的最后出口', () => {
+  const r=start(['~~~~~~~~~','~.......~','~~~.~~~~~','~~~..~~~~','~~~~~~~~~'],[[3,3]]);
+  r.deploy('crew',3,2,false,0);r.advance(3000);expect(r.covered.has(r.map.grid[3][3])).toBe(true);
+  r.advance(40000);expect(r.result).toBe('contained');
+});

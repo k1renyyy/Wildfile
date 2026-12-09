@@ -46,8 +46,11 @@ export default class MapScene extends Phaser.Scene {
     for (const id of Object.keys(TOOLS))
       this.load.image('unit-' + id, icon(id));
   }
+  createRound() {
+    return new RescueRound({ viewWidth: this.scale.width });
+  }
   create() {
-    this.round = new RescueRound({ viewWidth: this.scale.width });
+    this.round = this.createRound();
     this.tool = 'truck';
     this.vertical = false;
     this.shop = false;
