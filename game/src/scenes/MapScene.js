@@ -37,6 +37,17 @@ const stateName = {
   extinguished: '已扑灭',
 };
 const icon = (id) => 'assets/field/' + id + '.png';
+const panKeys = {
+  ArrowLeft: 'west',
+  KeyA: 'west',
+  ArrowRight: 'east',
+  KeyD: 'east',
+  ArrowUp: 'north',
+  KeyW: 'north',
+  ArrowDown: 'south',
+  KeyS: 'south',
+};
+const shifts = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
 export default class MapScene extends Phaser.Scene {
   constructor(key = 'MapScene') {
     super(key);
@@ -76,7 +87,7 @@ export default class MapScene extends Phaser.Scene {
       .join(
         ''
       )}</div><div class="actions" id="orientation" hidden><button data-action="horizontal">横向</button><button data-action="vertical">纵向</button></div><button id="shop" data-action="shop">补给商店</button><footer id="hint">读图时火势与时间静止。</footer><button class="primary" id="start" data-action="start">开始救援</button></aside>
-    <nav class="nav" aria-label="地图视角">${[
+    <nav class="nav" aria-label="地图视角" title="方向键或 WASD 平移，＋／－ 缩放">${[
       ['west', '←'],
       ['north', '↑'],
       ['south', '↓'],
@@ -99,6 +110,7 @@ export default class MapScene extends Phaser.Scene {
     this.hud();
     this.message('先观察火场，再开始救援。');
     this.input.on('wheel', (p, o, dx, dy) => this.zoom(dy > 0 ? -1 : 1));
+    this.bindPanKeys();
     this.input.keyboard.on('keydown', (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (['+', '=', '-'].includes(event.key))
@@ -132,13 +144,66 @@ export default class MapScene extends Phaser.Scene {
       this.message(error || TOOLS[this.tool].name + '已出发');
       this.hud();
     });
-    const visibility = () => this.tick();
+    const visibility = () => {
+      if (document.hidden) this.heldPanKeys.clear();
+      this.tick();
+    };
     this.scale.on('resize', this.layout, this);
     document.addEventListener('visibilitychange', visibility);
     this.events.once('shutdown', () => {
       this.scale.off('resize', this.layout, this);
       document.removeEventListener('visibilitychange', visibility);
     });
+  }
+  bindPanKeys() {
+    this.heldPanKeys = new Set();
+    const lifetime = new AbortController();
+    const options = { signal: lifetime.signal };
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (
+          !panKeys[e.code] ||
+          this.shop ||
+          this.round.phase === 'ended' ||
+          e.isComposing ||
+          e.metaKey ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.target.closest?.(
+            'input, textarea, select, [contenteditable="true"]'
+          )
+        )
+          return;
+        e.preventDefault();
+        if (e.repeat || this.heldPanKeys.has(e.code)) return;
+        const first = this.heldPanKeys.size === 0;
+        this.heldPanKeys.add(e.code);
+        // A quick tap can fit entirely between two frames.
+        if (first) this.panView(...shifts[panKeys[e.code]], 10);
+      },
+      options
+    );
+    window.addEventListener(
+      'keyup',
+      (e) => this.heldPanKeys.delete(e.code),
+      options
+    );
+    window.addEventListener('blur', () => this.heldPanKeys.clear(), options);
+    this.events.once('shutdown', () => lifetime.abort());
+  }
+  panView(x, y, pixels) {
+    const c = this.cameras.main;
+    c.panEffect.reset();
+    const distance = pixels / (c.zoom * Math.hypot(x, y));
+    c.setScroll(
+      c.clampX(c.scrollX + x * distance),
+      c.clampY(c.scrollY + y * distance)
+    );
+    if (this.hover) {
+      this.hover = this.under(this.input.activePointer);
+      this.previewTarget();
+    }
   }
   under(p) {
     const c = this.cameras.main;
@@ -206,6 +271,7 @@ export default class MapScene extends Phaser.Scene {
     if (r.phase === 'ended') return;
     if (action === 'shop') {
       if (r.phase === 'active') {
+        this.heldPanKeys.clear();
         this.shop = true;
         this.showShop();
       }
@@ -236,18 +302,7 @@ export default class MapScene extends Phaser.Scene {
     if (action === 'focus') this.focus(true);
     if (action === 'plus' || action === 'minus')
       this.zoom(action === 'plus' ? 1 : -1);
-    const shifts = {
-      north: [0, -1],
-      south: [0, 1],
-      west: [-1, 0],
-      east: [1, 0],
-    };
-    if (shifts[action]) {
-      const c = this.cameras.main,
-        [x, y] = shifts[action];
-      c.scrollX += (x * 140) / c.zoom;
-      c.scrollY += (y * 140) / c.zoom;
-    }
+    if (shifts[action]) this.panView(...shifts[action], 140);
     this.hud();
     this.previewTarget();
   }
@@ -269,6 +324,7 @@ export default class MapScene extends Phaser.Scene {
     this.clocks();
   }
   showEnd() {
+    this.heldPanKeys.clear();
     const r = this.round,
       won = ['active', 'contained'].includes(r.result);
     this.shop = false;
@@ -461,7 +517,16 @@ export default class MapScene extends Phaser.Scene {
     }
     this.drawDispatch(now);
   }
-  update() {
+  update(time, delta) {
     this.tick();
+    const keys = this.heldPanKeys;
+    if (!keys.size) return;
+    const x =
+      Number(keys.has('ArrowRight') || keys.has('KeyD')) -
+      Number(keys.has('ArrowLeft') || keys.has('KeyA'));
+    const y =
+      Number(keys.has('ArrowDown') || keys.has('KeyS')) -
+      Number(keys.has('ArrowUp') || keys.has('KeyW'));
+    if (x || y) this.panView(x, y, 0.44 * Math.min(delta, 60));
   }
 }
