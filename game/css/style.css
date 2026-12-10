@@ -100,8 +100,7 @@ button[hidden],
   gap: 12px;
   color: #e0e7c7;
 }
-.cover-card .eyebrow:before,
-.manual .eyebrow:before {
+.cover-card .eyebrow:before {
   content: '';
   width: 30px;
   height: 2px;
@@ -155,7 +154,6 @@ p {
 .cover-card button:hover {
   filter: brightness(1.12);
 }
-.manual,
 .dialog {
   width: min(485px, 91vw);
   padding: clamp(22px, 3vw, 40px);
@@ -165,16 +163,6 @@ p {
   box-shadow: 0 20px 70px #0e241e44;
   color: var(--ink);
 }
-.manual .eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-.manual small {
-  float: right;
-  color: var(--moss);
-}
-.manual h2,
 .dialog h2 {
   font:
     700 clamp(26px, 3vw, 38px) / 1.3 'Songti SC',
@@ -182,16 +170,8 @@ p {
     serif;
   margin: 15px 0 8px;
 }
-.manual p,
 .dialog p {
   line-height: 1.8;
-}
-.manual p {
-  min-height: 95px;
-  margin: 16px 0 24px;
-}
-.manual .actions {
-  justify-content: space-between;
 }
 .top {
   position: absolute;
@@ -486,5 +466,189 @@ p {
   }
   .shoprow {
     margin: 3px 0;
+  }
+}
+
+/* The lesson occupies its own strip so it never covers the tiles it describes. */
+#field-guide {
+  position: absolute;
+  left: 0;
+  right: 254px;
+  bottom: 0;
+  padding: 12px clamp(15px, 2vw, 30px) 14px;
+  pointer-events: auto;
+  background: var(--paper);
+  border-top: 3px solid #58705c;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 20px;
+}
+.guide-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  grid-column: 1 / -1;
+  color: #45624e;
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+}
+.guide-meta b {
+  font:
+    600 0.8rem ui-monospace,
+    monospace;
+  color: #756542;
+  margin-left: 6px;
+}
+.guide-meta button {
+  background: transparent;
+  border: 0;
+  min-height: 26px;
+  color: #506453;
+  font-size: 0.84rem;
+  padding: 0 3px;
+}
+#guide-title {
+  grid-column: 1 / -1;
+  margin: 2px 0 5px;
+  font:
+    700 clamp(20px, 2vw, 29px) / 1.3 'Songti SC',
+    'STSong',
+    serif;
+  outline: none;
+}
+#guide-text {
+  max-width: 55em;
+  line-height: 1.6;
+  font-size: 0.95rem;
+}
+#guide-text b {
+  color: #805d1c;
+}
+#guide-text .water-ink {
+  color: #09665c;
+}
+#guide-text .village-ink {
+  color: #963d25;
+}
+.guide-actions {
+  display: flex;
+  gap: 6px;
+  align-self: end;
+}
+.guide-actions button {
+  white-space: nowrap;
+  font-size: 0.86rem;
+}
+.guide-map-tools {
+  position: absolute;
+  left: 12px;
+  right: 264px;
+  bottom: calc(var(--guide-height) + 4px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#retry-guide {
+  margin-right: 14px;
+}
+.training .nav {
+  position: static;
+  flex: none;
+}
+.training .message {
+  position: static;
+  max-width: none;
+  pointer-events: none;
+}
+.training .veil {
+  bottom: var(--guide-height);
+  overflow: auto;
+}
+.training .dialog {
+  margin: auto;
+  max-height: 100%;
+  overflow: auto;
+}
+.training .guide-target {
+  outline: 3px solid #dfb657;
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+.training .top .guide-target {
+  background: #385646;
+  box-shadow: 0 0 0 3px #385646;
+}
+.training #shop.guide-target:disabled {
+  opacity: 0.8;
+}
+#map-pins {
+  pointer-events: none;
+  position: absolute;
+  top: 70px;
+  left: 0;
+  overflow: hidden;
+}
+.map-pin {
+  --pin: #ffe18e;
+  --tag: #604713;
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 3px solid var(--pin);
+  background: #ffcd5d24;
+  box-shadow:
+    inset 0 0 0 1px var(--tag),
+    0 0 0 1px var(--tag);
+}
+.map-pin span {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 5px);
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  background: var(--tag);
+  border: 1px solid var(--pin);
+  border-radius: 4px;
+  box-shadow: 0 2px 5px #1b302563;
+  color: #fffdf1;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  white-space: nowrap;
+  z-index: 1;
+}
+.pin-water {
+  --pin: #b3f2e0;
+  --tag: #1e5a54;
+  background: #8be5cd22;
+}
+.pin-village {
+  --pin: #ffd0b3;
+  --tag: #884630;
+  background: #f8c1a322;
+}
+.pin-ash {
+  --pin: #e2dfd1;
+  --tag: #484a40;
+  background: #bbb9aa22;
+}
+.pin-ash span {
+  top: calc(100% + 5px);
+  bottom: auto;
+}
+@media (max-width: 1050px) {
+  #guide-text {
+    grid-column: 1 / -1;
+  }
+  .guide-actions {
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin-top: 5px;
+  }
+  .training .message {
+    font-size: 0.77rem;
+    padding: 4px;
   }
 }

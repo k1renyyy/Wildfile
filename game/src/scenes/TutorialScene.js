@@ -1,55 +1,313 @@
-import Phaser from 'phaser';
-import { scenePage, el } from '../components/fieldUI.js';
+import MapScene, { SIZE } from './MapScene.js';
+import { RescueRound, footprint } from '../components/RescueRound.js';
+import { createMap } from '../components/valley.js';
+import { refreshTerrain } from '../components/valleyArt.js';
+import { el, ui } from '../components/fieldUI.js';
+
+const river = [9, 5],
+  village = [15, 3],
+  outlet = [11, 5],
+  ash = [10, 6];
+const fireCentre = [14, 6];
+const pocketFire = [10, 5];
+const exerciseFires = [pocketFire, ...footprint('heli', ...fireCentre, false)];
+const toolButton = (key) => '.tool[data-key="' + key + '"]';
+
 const lessons = [
-  [
-    '观察火场',
-    '先看河流、村庄和风向。滚轮或加减键缩放，点击四向箭头平移。点击地块可查看地形。读图时火与时间都静止。',
-  ],
-  [
-    '开始救援',
-    '点击「开始救援」启动五分钟倒计时。每二十秒火势按四邻格蔓延，顺风方向更危险。商店打开时两只钟都继续走。',
-  ],
-  [
-    '单点灭火',
-    '消防车使一格燃料减少 4；林木可能需要第二次投放。空降消防员在五秒后完整扑灭一格。点选队伍后，再点击地图上的明火。',
-  ],
-  [
-    '范围投放',
-    '直升机覆盖中心与上下左右。灭火飞机沿横向或纵向覆盖最多五格。先选方向，再看地图上的部署预览。',
-  ],
-  [
-    '施工与围堵',
-    '森林消防突击队在未燃陆地沿线施工。可借河流、焦土封住最后出口；有第二条路就还没围住。封口后仍须等余火烧尽。',
-  ],
-  [
-    '补给与结算',
-    '每主动扑灭一格得 1 分。金币单独用于补给。限时内扑灭最后一格，或让已围住的余火烧尽可胜；未围堵而自然烧尽、到时仍有明火均告失败。',
-  ],
+  {
+    title: '先认出河流、村庄和风向',
+    text: '找到地图上标出的<b class="water-ink">河流</b>和<b class="village-ink">村庄</b>。再看顶部的<b>风向</b>：这次箭头向东，火更容易往画面右侧蔓延。点一下村屋，可以查看地形。',
+    controls: ['#wind-field'],
+  },
+  {
+    title: '移动视角，找到明火',
+    text: '用左下角的<b>四向箭头</b>平移，用<b>＋／－</b>按钮、键盘加减键或滚轮缩放。点一格火看它的燃料，再点<b>定位明火</b>找回火场。',
+    controls: ['.nav'],
+  },
+  {
+    title: '亲手启动两只钟',
+    text: '读图时，时间和火势都静止。点右侧<b>开始救援</b>，看顶部的<b>救援剩余时间</b>从 5:00 倒数。<b>下次蔓延</b>每到零，火场就更新一次，间隔 20 秒。',
+    controls: ['#start', '#timer-field', '#spread-field'],
+  },
+  {
+    title: '用一支队伍扑救一格火',
+    text: '选<b>消防车</b>，点标出的明火，燃料会减少 4。密林可能还在烧。换<b>空降消防员</b>再点一次，队员 5 秒后落地，会扑灭整格。',
+    controls: [toolButton('truck'), toolButton('jumper')],
+    tool: 'truck',
+  },
+  {
+    title: '看清十字和直线的投放范围',
+    text: '<b>直升机</b>覆盖中心和上下左右。换成<b>灭火飞机</b>，金框会排成一条线；点<b>横向／纵向</b>就能转向。点击中心火格即可投放。',
+    controls: [toolButton('heli'), toolButton('plane'), '#orientation'],
+    tool: 'heli',
+  },
+  {
+    title: '借河流和焦土封住出口',
+    text: '看河湾里的火：河水挡住北面和西面，南面已烧成焦土。选<b>森林消防突击队</b>，沿<b>纵向</b>点东侧出口施工。封口后还要等余火烧尽。',
+    controls: [toolButton('crew'), '#orientation'],
+    tool: 'crew',
+  },
+  {
+    title: '打开商店，看着时钟补给',
+    text: '本次教学有 <b>300 枚练习金币</b>。开始救援后点<b>补给商店</b>，买一份队伍，核对金币和库存。商店里的两只钟仍会走，火也会继续蔓延。',
+    controls: ['#shop', '.stats', '.dialog p:first-of-type'],
+  },
+  {
+    title: '看懂得分和结算',
+    text: '主动扑灭一格得 <b>1 分</b>，金币另算。扑灭最后一格，或封住最后出口并在时限内等余火烧尽，都能获胜。未围堵就自然烧尽，或时间到仍有明火，都会失败。',
+    controls: ['.stats', '#timer-field', '.result-stats'],
+  },
 ];
-export default class TutorialScene extends Phaser.Scene {
+
+export default class TutorialScene extends MapScene {
   constructor() {
     super('TutorialScene');
   }
-  create() {
-    let page = 0;
-    scenePage(
-      this,
-      `<section class="cover"><article class="manual"><div class="eyebrow">救援教学 · 消防员手册</div><small id="page"></small><h2 id="lesson"></h2><p id="paragraph"></p><div class="actions"><button data-action="back">返回菜单</button><button id="prev" data-action="prev">上一页</button><button class="primary" id="next" data-action="next">下一页</button></div></article></section>`,
-      (a) => {
-        if (a === 'back' || (a === 'next' && page === lessons.length - 1))
-          return this.scene.start('MenuScene');
-        page += a === 'prev' ? -1 : 1;
-        draw();
-      }
+
+  createRound() {
+    const map = createMap();
+    // The river guards two sides of this pocket. One burnt tile leaves an east exit.
+    Object.assign(map.grid[ash[1]][ash[0]], { burnStatus: 'burnt', fuel: 0 });
+    const round = new RescueRound({
+      map,
+      wind: 'E',
+      initial: exerciseFires,
+      viewWidth: this.scale.width,
+    });
+    round.coins = 300;
+    return round;
+  }
+
+  create(data) {
+    this.step = data.step ?? 0;
+    this.pins = [];
+    this.markKey = null;
+    super.create();
+    refreshTerrain(this, this.round.map.grid[ash[1]][ash[0]]);
+    const panel = ui();
+    panel.classList.add('training');
+    panel.insertAdjacentHTML(
+      'beforeend',
+      `
+      <div class="guide-map-tools"></div>
+      <div id="map-pins" aria-hidden="true"></div>
+      <section id="field-guide" aria-label="救援教学">
+        <div class="guide-meta"><span>救援教学 <b id="guide-count"></b></span><div><button id="retry-guide" data-action="again" hidden>重练本步</button><button data-action="menu">退出教学</button></div></div>
+        <h2 id="guide-title" tabindex="-1"></h2><p id="guide-text"></p>
+        <div class="guide-actions"><button data-action="prev">上一步</button><button class="primary" data-action="next"></button></div>
+      </section>`
     );
-    function draw() {
-      el('page').textContent = page + 1 + ' / ' + lessons.length;
-      el('lesson').textContent = lessons[page][0];
-      el('paragraph').textContent = lessons[page][1];
-      el('prev').disabled = !page;
-      el('next').textContent =
-        page === lessons.length - 1 ? '完成教学' : '下一页';
+    panel
+      .querySelector('.guide-map-tools')
+      .append(panel.querySelector('.nav'), el('message'));
+    this.drawLesson(false);
+    const observer = new ResizeObserver(() => this.layout());
+    observer.observe(el('field-guide'));
+    this.events.on('render', this.positionPins, this);
+    this.events.once('shutdown', () => {
+      observer.disconnect();
+      this.events.off('render', this.positionPins, this);
+      panel.classList.remove('training');
+      panel.style.removeProperty('--guide-height');
+    });
+  }
+
+  bottomInset() {
+    const height = el('field-guide')?.offsetHeight || 0;
+    ui().style.setProperty('--guide-height', height + 'px');
+    return height + 42;
+  }
+
+  layout() {
+    super.layout(false);
+    this.frameLesson();
+  }
+
+  frameLesson() {
+    const c = this.cameras.main;
+    const [x, y] =
+      this.step === 0 ? [12, 5] : this.step === 5 ? outlet : fireCentre;
+    c.panEffect.reset();
+    c.setZoom(
+      Math.min(this.fit * 2.1, c.width / (13 * SIZE), c.height / (8 * SIZE))
+    );
+    c.centerOn((x + 0.5) * SIZE, (y + 0.5) * SIZE);
+  }
+
+  act(action, button) {
+    if (action === 'again') return this.scene.restart({ step: this.step });
+    if (action === 'prev' || action === 'next') {
+      if (action === 'next' && this.step === lessons.length - 1)
+        return this.scene.start('MapScene');
+      this.step += action === 'next' ? 1 : -1;
+      if (this.round.phase === 'ended')
+        return this.scene.restart({ step: this.step });
+      if (this.shop) super.act('close');
+      this.drawLesson(true);
+      return;
     }
-    draw();
+    super.act(action, button);
+    if (el('field-guide')) this.highlightControls();
+  }
+
+  drawLesson(focusHeading) {
+    const lesson = lessons[this.step];
+    el('guide-count').textContent = this.step + 1 + ' / ' + lessons.length;
+    el('guide-title').textContent = lesson.title;
+    el('guide-text').innerHTML = lesson.text;
+    el('field-guide').querySelector('[data-action="prev"]').disabled =
+      !this.step;
+    el('field-guide').querySelector('[data-action="next"]').textContent =
+      this.step === lessons.length - 1 ? '完成教学，进入火场' : '下一步';
+    if (lesson.tool) this.tool = lesson.tool;
+    this.vertical = lesson.tool === 'crew';
+    this.hover = null;
+    this.preview.clear();
+    this.hud();
+    this.highlightControls();
+    this.frameLesson();
+    this.message(
+      this.round.phase === 'reading'
+        ? this.step < 2
+          ? '点地图上的地块，查看地形。'
+          : '点「开始救援」可以实操，也可以继续阅读。'
+        : this.round.phase === 'active'
+          ? '练习进行中，可直接操作地图和调度台。'
+          : '本次练习已结算。'
+    );
+    if (
+      this.step === 5 &&
+      this.round.map.grid[pocketFire[1]][pocketFire[0]].burnStatus !== 'burning'
+    ) {
+      this.message('河湾里的火已经熄灭。点「重练本步」可以重新尝试封口。');
+    }
+    if (focusHeading) el('guide-title').focus({ preventScroll: true });
+  }
+
+  highlightControls() {
+    const panel = ui();
+    panel
+      .querySelectorAll('.guide-target')
+      .forEach((node) => node.classList.remove('guide-target'));
+    const selectors = [...lessons[this.step].controls];
+    if (this.step >= 2 && this.round.phase === 'reading')
+      selectors.push('#start');
+    panel
+      .querySelectorAll(selectors.join(','))
+      .forEach((node) => node.classList.add('guide-target'));
+  }
+
+  showEnd() {
+    super.showEnd();
+    el('modal').querySelector('[data-action="again"]').textContent = '重新练习';
+    this.highlightControls();
+  }
+
+  updateMarkers() {
+    const r = this.round;
+    const [fx, fy] = fireCentre;
+    let fire = r.map.grid[fy][fx];
+    if (fire.burnStatus !== 'burning') {
+      fire = r.flames.sort(
+        (a, b) =>
+          Math.abs(a.x - fx) +
+          Math.abs(a.y - fy) -
+          (Math.abs(b.x - fx) + Math.abs(b.y - fy))
+      )[0];
+    }
+    const key = [
+      this.step,
+      this.tool,
+      this.vertical,
+      r.phase,
+      fire?.x,
+      fire?.y,
+      r.map.grid[outlet[1]][outlet[0]].terrain,
+      r.map.grid[outlet[1]][outlet[0]].burnStatus,
+    ].join('/');
+    if (key === this.markKey) return;
+    this.markKey = key;
+    // Pins sit on actual world cells, including the same footprint used for deployment.
+    const marks = [];
+    const pin = (pos, label = '', kind = 'gold') =>
+      marks.push({ pos, label, kind });
+    if (this.step === 0) {
+      pin(river, '河流', 'water');
+      pin(village, '村庄', 'village');
+    } else if (this.step === 5) {
+      const exit = r.map.grid[outlet[1]][outlet[0]];
+      pin(
+        outlet,
+        exit.terrain === 'fire-break'
+          ? '已建隔离带'
+          : exit.burnStatus === 'unburned'
+            ? '东侧出口'
+            : '出口已过火'
+      );
+      pin(ash, '焦土', 'ash');
+    } else if (fire && [1, 2, 3, 4, 7].includes(this.step)) {
+      if (this.step === 4 && ['heli', 'plane'].includes(this.tool)) {
+        for (const [x, y] of footprint(
+          this.tool,
+          fire.x,
+          fire.y,
+          this.vertical
+        )) {
+          if (r.map.grid[y]?.[x])
+            pin([x, y], x === fire.x && y === fire.y ? '投放中心' : '');
+        }
+      } else pin([fire.x, fire.y], '明火');
+    }
+    this.pins = marks.map(({ pos, label, kind }) => {
+      const node = document.createElement('div');
+      node.className = 'map-pin pin-' + kind;
+      if (label) {
+        const tag = document.createElement('span');
+        tag.textContent = label;
+        node.append(tag);
+      }
+      return { node, pos };
+    });
+    el('map-pins').replaceChildren(...this.pins.map((p) => p.node));
+    this.pinTransform = null;
+    this.positionPins();
+  }
+
+  positionPins() {
+    const layer = el('map-pins');
+    if (!layer) return;
+    const c = this.cameras.main;
+    const key = [
+      c.matrix.e,
+      c.matrix.f,
+      c.scrollX,
+      c.scrollY,
+      c.zoom,
+      c.width,
+      c.height,
+    ].join('/');
+    if (this.pinTransform === key) return;
+    this.pinTransform = key;
+    const size = SIZE * c.zoom;
+    for (const {
+      node,
+      pos: [x, y],
+    } of this.pins) {
+      const p = c.matrix.transformPoint(
+        x * SIZE - c.scrollX,
+        y * SIZE - c.scrollY
+      );
+      node.style.cssText = `width:${size}px;height:${size}px;transform:translate(${p.x}px,${p.y - c.y}px)`;
+    }
+    layer.style.width = c.width + 'px';
+    layer.style.height = c.height + 'px';
+  }
+
+  hud() {
+    super.hud();
+    if (el('map-pins')) {
+      el('retry-guide').hidden = this.round.phase === 'reading';
+      this.updateMarkers();
+    }
   }
 }

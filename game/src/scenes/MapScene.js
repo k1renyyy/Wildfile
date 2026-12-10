@@ -21,7 +21,7 @@ import {
   refreshTerrain,
   fireSprite,
 } from '../components/valleyArt.js';
-const SIZE = 64;
+export const SIZE = 64;
 const landName = {
   tree: '密林',
   grass: '草甸',
@@ -38,13 +38,14 @@ const stateName = {
 };
 const icon = (id) => 'assets/field/' + id + '.png';
 export default class MapScene extends Phaser.Scene {
-  constructor() {
-    super('MapScene');
+  constructor(key = 'MapScene') {
+    super(key);
   }
   preload() {
     preloadArt(this);
     for (const id of Object.keys(TOOLS))
-      this.load.image('unit-' + id, icon(id));
+      if (!this.textures.exists('unit-' + id))
+        this.load.image('unit-' + id, icon(id));
   }
   createRound() {
     return new RescueRound({ viewWidth: this.scale.width });
@@ -64,7 +65,7 @@ export default class MapScene extends Phaser.Scene {
     this.pendingMarks = this.add.graphics().setDepth(8);
     scenePage(
       this,
-      `<header class="top"><h2>野火 <em>河谷救援</em></h2><span>风向 <strong>${windName[this.round.wind]}</strong></span><span>救援剩余时间 <strong id="timer">5:00</strong></span><span>下次蔓延 <strong id="spread">20 秒</strong></span><button data-action="mute" id="mute">${sound.enabled ? '声音开' : '声音关'}</button></header>
+      `<header class="top"><h2>野火 <em>河谷救援</em></h2><span id="wind-field">风向 <strong>${windName[this.round.wind]}</strong></span><span id="timer-field">救援剩余时间 <strong id="timer">5:00</strong></span><span id="spread-field">下次蔓延 <strong id="spread">20 秒</strong></span><button data-action="mute" id="mute">${sound.enabled ? '声音开' : '声音关'}</button></header>
     <aside class="side"><div class="eyebrow" id="phase">读图准备</div><h3>调度台</h3><div class="stats">明火 <b id="fires"></b>　得分 <b id="score">0</b>　金币 <b id="coins">0</b></div><div class="tools">${Object.entries(
       TOOLS
     )
@@ -98,6 +99,11 @@ export default class MapScene extends Phaser.Scene {
     this.hud();
     this.message('先观察火场，再开始救援。');
     this.input.on('wheel', (p, o, dx, dy) => this.zoom(dy > 0 ? -1 : 1));
+    this.input.keyboard.on('keydown', (event) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (['+', '=', '-'].includes(event.key))
+        this.zoom(event.key === '-' ? -1 : 1);
+    });
     this.input.on('pointermove', (p) => {
       this.hover = this.under(p);
       this.previewTarget();
@@ -145,7 +151,7 @@ export default class MapScene extends Phaser.Scene {
   layout(initial = false) {
     const c = this.cameras.main,
       w = Math.max(120, this.scale.width - 254),
-      h = Math.max(180, this.scale.height - 76);
+      h = Math.max(100, this.scale.height - 76 - this.bottomInset());
     c.setViewport(0, 70, w, h);
     this.fit = Math.min(
       w / (this.round.map.width * SIZE),
@@ -160,6 +166,9 @@ export default class MapScene extends Phaser.Scene {
     c.setZoom(this.fit * 1.26);
     c.centerOn(this.round.map.width * 32, this.round.map.height * 32);
     this.focus(initial === true);
+  }
+  bottomInset() {
+    return 0;
   }
   focus(animate = false) {
     const fire = this.round.flames;
