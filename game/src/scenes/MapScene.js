@@ -357,7 +357,7 @@ export default class MapScene extends Phaser.Scene {
   }
   showShop(note = '') {
     el('modal').innerHTML =
-      `<section class="veil"><article class="dialog"><div class="eyebrow">河谷补给站</div><h2>补给商店</h2><p>余额 <b>${this.round.coins}</b> 金币 · 剩余 <b id="shop-time"></b> · 蔓延 <b id="shop-spread"></b></p>${Object.entries(
+      `<section class="veil"><article class="dialog"><div class="eyebrow">河谷补给站</div><h2>补给商店</h2><p>余额 <b id="shop-coins">${this.round.coins}</b> 金币 · 剩余 <b id="shop-time"></b> · 蔓延 <b id="shop-spread"></b></p>${Object.entries(
         TOOLS
       )
         .map(
@@ -478,6 +478,7 @@ export default class MapScene extends Phaser.Scene {
     el('fires').textContent = this.flameSprites.size;
     el('score').textContent = r.score;
     el('coins').textContent = r.coins;
+    if (this.shop) el('shop-coins').textContent = r.coins;
     el('phase').textContent = {
       reading: '读图准备',
       active: '救援进行中',

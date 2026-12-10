@@ -1,5 +1,5 @@
 import MapScene, { SIZE } from './MapScene.js';
-import { RescueRound, footprint } from '../components/RescueRound.js';
+import { RescueRound, TOOLS, footprint } from '../components/RescueRound.js';
 import { createMap } from '../components/valley.js';
 import { refreshTerrain } from '../components/valleyArt.js';
 import { el, ui } from '../components/fieldUI.js';
@@ -49,7 +49,7 @@ const lessons = [
   },
   {
     title: '打开商店，看着时钟补给',
-    text: '本次教学有 <b>300 枚练习金币</b>。开始救援后点工具带右端的<b>补给商店</b>，买一份队伍。右上角看金币，底部看库存。商店里的两只钟仍会走，火也会继续蔓延。',
+    text: `用 <b>${TOOLS.heli.price} 枚练习金币</b>在<b>补给商店</b>试买一份队伍。正式救援从 0 金币开始。每扑灭一格，消防车赚 ${TOOLS.truck.reward}，直升机和飞机赚 ${TOOLS.plane.reward}。购物时倒计时和火势继续推进。`,
     controls: ['#shop', '#coin-field'],
   },
   {
@@ -74,7 +74,7 @@ export default class TutorialScene extends MapScene {
       initial: exerciseFires,
       viewWidth: this.scale.width,
     });
-    round.coins = 300;
+    round.coins = TOOLS.heli.price;
     return round;
   }
 

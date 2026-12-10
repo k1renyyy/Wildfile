@@ -40,7 +40,7 @@ describe('基于截止时刻的救援规则', () => {
     r.deploy('truck', 1, 0, false, 0);
     r.deploy('jumper', 1, 0, false, 0);
     r.advance(3000);
-    expect([r.result, r.score, r.coins]).toEqual(['active', 1, 200]);
+    expect([r.result, r.score, r.coins]).toEqual(['active', 1, 50]);
     r.advance(LIMIT + 1);
     expect(r.score).toBe(1);
   });
@@ -132,7 +132,18 @@ describe('基于截止时刻的救援规则', () => {
     r.deploy('truck', 0, 0, false, 3000);
     r.deploy('jumper', 0, 0, false, 3000);
     r.advance(8000);
-    expect([r.score, r.coins]).toEqual([1, 200]);
+    expect([r.score, r.coins]).toEqual([1, 50]);
+  });
+  it.each(['heli', 'plane'])('%s 满覆盖后仍不足以购买最便宜的补给', (key) => {
+    const targets = footprint(key, 2, 2, false);
+    const r = start(Array(5).fill('......'), [...targets, [5, 4]]);
+    expect(r.deploy(key, 2, 2, false, 0)).toBe('');
+    r.advance(TOOLS[key].delay);
+    expect([r.phase, r.score, r.coins]).toEqual(['active', 5, 150]);
+    const before = { ...r.stock };
+    for (const id of Object.keys(TOOLS)) expect(r.buy(id, r.now)).toBe(false);
+    expect(r.stock).toEqual(before);
+    expect(r.coins).toBe(150);
   });
   it('购买立即扣款、余额不足不改库存，购物跨蔓延和截止也要结算', () => {
     const r = start(
@@ -147,11 +158,13 @@ describe('基于截止时刻的救援规则', () => {
     expect(r.buy('heli', 0)).toBe(false);
     r.deploy('heli', 1, 0, false, 0);
     r.advance(3500);
-    expect([r.score, r.coins]).toEqual([2, 600]);
+    expect([r.score, r.coins]).toEqual([2, 60]);
+    expect(r.buy('heli', 4000)).toBe(false);
+    r.coins = 2 * TOOLS.heli.price;
     expect(r.buy('heli', 4500)).toBe(true);
     expect(r.buy('heli', 4600)).toBe(true);
     expect(r.buy('heli', 4700)).toBe(false);
-    expect(r.stock.heli).toBe(4);
+    expect([r.coins, r.stock.heli]).toEqual([0, 3]);
     r.buy('plane', STEP);
     expect(r.map.grid[0][3].fuel).toBe(39);
     r.buy('truck', LIMIT);
@@ -174,8 +187,8 @@ describe('基于截止时刻的救援规则', () => {
     expect(Object.values(TOOLS).map((t) => [t.stock, t.price])).toEqual([
       [3, 250],
       [5, 250],
-      [3, 300],
-      [2, 250],
+      [2, 300],
+      [1, 250],
       [2, 700],
     ]);
   });
@@ -248,7 +261,7 @@ describe('五种队伍的库存、使用次数冷却和补给', () => {
     r.advance(1700);
     expect([r.score, r.coins, r.result, r.pending.length]).toEqual([
       5,
-      2500,
+      150,
       'active',
       0,
     ]);
@@ -261,7 +274,7 @@ describe('五种队伍的库存、使用次数冷却和补给', () => {
       n.flames.length,
       n.stock.plane,
       n.ready.heli,
-    ]).toEqual([0, 0, 1, 2, 0]);
+    ]).toEqual([0, 0, 1, 1, 0]);
   });
 });
 it('一片火已围住，另一片余火同轮在外烧尽仍判负', () => {
