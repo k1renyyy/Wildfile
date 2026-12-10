@@ -41,9 +41,14 @@ it('教学沿用独立地形，河流、村屋和实操出口仍在固定坐标'
 
 it('随机的三个火区均可作业，两个真实陆桥各能独立封口，村口仍需扑救', () => {
   const directions = new Set();
-  for (let seed = 0; seed < 150; seed++) {
+  // Seed 3496 has a narrow bend with only thirteen eligible ignition sites.
+  for (const seed of [...Array.from({ length: 150 }, (_, i) => i), 3496]) {
     const r = round(seed);
-    expect(r.flames.length).toBeGreaterThanOrEqual(35);
+    for (const [i, front] of r.map.fronts.entries()) {
+      const lit = front.sites.filter(p => r.map.grid[p.y][p.x].burnStatus === 'burning');
+      const minimum = Math.min(front.sites.length, [8, 15, 12][i]);
+      expect(lit.length).toBeGreaterThanOrEqual(minimum);
+    }
     expect(r.flames.length).toBeLessThanOrEqual(41);
     const start = burning(r);
     r.advance(60000);
