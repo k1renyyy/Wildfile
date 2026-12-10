@@ -76,36 +76,65 @@ export default class MapScene extends Phaser.Scene {
     this.pendingMarks = this.add.graphics().setDepth(8);
     scenePage(
       this,
-      `<header class="top"><h2>野火 <em>河谷救援</em></h2><span id="wind-field">风向 <strong>${windName[this.round.wind]}</strong></span><span id="timer-field">救援剩余时间 <strong id="timer">5:00</strong></span><span id="spread-field">下次蔓延 <strong id="spread">20 秒</strong></span><button data-action="mute" id="mute">${sound.enabled ? '声音开' : '声音关'}</button></header>
-    <aside class="side"><div class="eyebrow" id="phase">读图准备</div><h3>调度台</h3><div class="stats">明火 <b id="fires"></b>　得分 <b id="score">0</b>　金币 <b id="coins">0</b></div><div class="tools">${Object.entries(
-      TOOLS
-    )
-      .map(
-        ([k, d]) =>
-          `<button class="tool" data-action="tool" data-key="${k}"><img src="${icon(k)}" alt=""><span><strong>${d.name}</strong><small>${d.text}</small></span><b id="qty-${k}"></b></button>`
-      )
-      .join(
-        ''
-      )}</div><div class="actions" id="orientation" hidden><button data-action="horizontal">横向</button><button data-action="vertical">纵向</button></div><button id="shop" data-action="shop">补给商店</button><footer id="hint">读图时火势与时间静止。</footer><button class="primary" id="start" data-action="start">开始救援</button></aside>
-    <nav class="nav" aria-label="地图视角" title="方向键或 WASD 平移，＋／－ 缩放">${[
-      ['west', '←'],
-      ['north', '↑'],
-      ['south', '↓'],
-      ['east', '→'],
-      ['minus', '−'],
-      ['plus', '＋'],
-      ['focus', '定位明火'],
-    ]
-      .map(
-        ([a, b]) =>
-          `<button data-action="${a}" aria-label="${{ west: '向西', east: '向东', north: '向北', south: '向南', minus: '缩小', plus: '放大' }[a] || b}">${b}</button>`
-      )
-      .join(
-        ''
-      )}</nav><div class="message" id="message" role="status"></div><div id="modal"></div>`,
+      `<div class="field-layout">
+        <div id="map-window">
+          <header class="top">
+            <div class="instruments sheet">
+              <div class="field-name"><strong>野火</strong><small id="phase">读图准备</small></div>
+              <span id="timer-field"><small>救援剩余时间</small><strong id="timer">5:00</strong></span>
+              <span id="spread-field"><small>下次蔓延</small><strong id="spread">20 秒</strong></span>
+              <span id="wind-field"><small>风向</small><strong>${windName[this.round.wind]}</strong></span>
+            </div>
+            <div class="totals sheet"><div class="stats">
+              <span>明火 <b id="fires"></b></span><span id="score-field">得分 <b id="score">0</b></span><span id="coin-field">金币 <b id="coins">0</b></span>
+            </div><button data-action="mute" id="mute" aria-pressed="${sound.enabled}">${sound.enabled ? '声音开' : '声音关'}</button></div>
+          </header>
+          <div class="map-feedback">
+            <nav class="nav sheet" aria-label="地图视角" title="方向键或 WASD 平移，＋／－ 缩放">${[
+              ['west', '←', '向西'],
+              ['north', '↑', '向北'],
+              ['south', '↓', '向南'],
+              ['east', '→', '向东'],
+              ['minus', '−', '缩小'],
+              ['plus', '＋', '放大'],
+              ['focus', '定位明火', '定位明火'],
+            ]
+              .map(
+                ([action, label, name]) =>
+                  `<button data-action="${action}" aria-label="${name}">${label}</button>`
+              )
+              .join('')}</nav>
+            <div class="message sheet" id="message" role="status"></div>
+          </div>
+        </div>
+        <section id="dispatch" aria-label="救援工具带">
+          <div class="dispatch-inner">
+            <div class="tool-note"><span id="hint"></span><div id="orientation" role="group" aria-label="部署方向" hidden><button data-action="horizontal">横向</button><button data-action="vertical">纵向</button></div></div>
+            <div class="tools sheet" role="group" aria-label="救援队伍">${Object.entries(
+              TOOLS
+            )
+              .map(
+                ([key, d]) =>
+                  `<button class="tool" data-action="tool" data-key="${key}"><img src="${icon(key)}" alt=""><strong>${d.name}</strong><b id="qty-${key}"></b><small id="cool-${key}" hidden></small></button>`
+              )
+              .join('')}</div>
+            <div class="orders"><button id="shop" data-action="shop">补给商店</button><button class="primary" id="start" data-action="start">开始救援</button></div>
+          </div>
+        </section>
+      </div><div id="modal"></div>`,
       (a, b) => this.act(a, b)
     );
     this.layout(true);
+    const mapWindow = el('map-window');
+    const observer = new ResizeObserver(() => {
+      const c = this.cameras.main;
+      if (
+        mapWindow.clientWidth !== c.width ||
+        mapWindow.clientHeight !== c.height
+      )
+        this.layout();
+    });
+    observer.observe(mapWindow);
     this.syncMap();
     this.hud();
     this.message('先观察火场，再开始救援。');
@@ -151,6 +180,7 @@ export default class MapScene extends Phaser.Scene {
     this.scale.on('resize', this.layout, this);
     document.addEventListener('visibilitychange', visibility);
     this.events.once('shutdown', () => {
+      observer.disconnect();
       this.scale.off('resize', this.layout, this);
       document.removeEventListener('visibilitychange', visibility);
     });
@@ -195,6 +225,18 @@ export default class MapScene extends Phaser.Scene {
   panView(x, y, pixels) {
     const c = this.cameras.main;
     c.panEffect.reset();
+    if (this.panBoundsZoom !== c.zoom) {
+      // Bring even the first and last rows out from under the floating controls.
+      const top = this.topClearance / c.zoom;
+      const bottom = this.bottomClearance / c.zoom;
+      c.setBounds(
+        0,
+        -top,
+        this.round.map.width * SIZE,
+        this.round.map.height * SIZE + top + bottom
+      );
+      this.panBoundsZoom = c.zoom;
+    }
     const distance = pixels / (c.zoom * Math.hypot(x, y));
     c.setScroll(
       c.clampX(c.scrollX + x * distance),
@@ -214,10 +256,16 @@ export default class MapScene extends Phaser.Scene {
     ];
   }
   layout(initial = false) {
-    const c = this.cameras.main,
-      w = Math.max(120, this.scale.width - 254),
-      h = Math.max(100, this.scale.height - 76 - this.bottomInset());
-    c.setViewport(0, 70, w, h);
+    const c = this.cameras.main;
+    const mapWindow = el('map-window');
+    const w = Math.max(1, mapWindow.clientWidth),
+      h = Math.max(1, mapWindow.clientHeight);
+    c.setViewport(0, 0, w, h);
+    const header = mapWindow.querySelector('.top');
+    this.topClearance = header.offsetTop + header.offsetHeight + 4;
+    this.bottomClearance =
+      h - mapWindow.querySelector('.map-feedback').offsetTop + 4;
+    this.panBoundsZoom = null;
     this.fit = Math.min(
       w / (this.round.map.width * SIZE),
       h / (this.round.map.height * SIZE)
@@ -228,12 +276,9 @@ export default class MapScene extends Phaser.Scene {
       this.round.map.width * SIZE,
       this.round.map.height * SIZE
     );
-    c.setZoom(this.fit * 1.26);
+    c.setZoom(this.fit * 1.34);
     c.centerOn(this.round.map.width * 32, this.round.map.height * 32);
     this.focus(initial === true);
-  }
-  bottomInset() {
-    return 0;
   }
   focus(animate = false) {
     const fire = this.round.flames;
@@ -265,6 +310,7 @@ export default class MapScene extends Phaser.Scene {
     }
     if (action === 'mute') {
       sound.toggle();
+      el('mute').setAttribute('aria-pressed', String(sound.enabled));
       el('mute').textContent = sound.enabled ? '声音开' : '声音关';
       return;
     }
@@ -443,21 +489,20 @@ export default class MapScene extends Phaser.Scene {
       const k = b.dataset.key;
       b.classList.toggle('selected', this.tool === k);
       b.setAttribute('aria-pressed', String(this.tool === k));
-      el('qty-' + k).textContent =
-        r.ready[k] > r.now
-          ? Math.ceil((r.ready[k] - r.now) / 1000) + '秒'
-          : '×' + r.stock[k];
+      el('qty-' + k).textContent = '×' + r.stock[k];
+      const cooldown = el('cool-' + k);
+      cooldown.hidden = r.ready[k] <= r.now;
+      cooldown.textContent = cooldown.hidden
+        ? ''
+        : '冷却 ' + Math.ceil((r.ready[k] - r.now) / 1000) + ' 秒';
     }
     el('orientation').hidden = !['crew', 'plane'].includes(this.tool);
-    for (const b of el('orientation').children)
-      b.classList.toggle(
-        'selected',
-        (b.dataset.action === 'vertical') === this.vertical
-      );
+    for (const b of el('orientation').children) {
+      const selected = (b.dataset.action === 'vertical') === this.vertical;
+      b.setAttribute('aria-pressed', String(selected));
+    }
     el('hint').textContent =
-      r.phase === 'reading'
-        ? '读图时火势与时间静止。'
-        : TOOLS[this.tool].name + ' · ' + TOOLS[this.tool].text;
+      TOOLS[this.tool].name + ' · ' + TOOLS[this.tool].text;
   }
   ripple(tiles, earth = false) {
     for (const t of tiles) {

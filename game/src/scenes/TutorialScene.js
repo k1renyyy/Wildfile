@@ -16,7 +16,7 @@ const toolButton = (key) => '.tool[data-key="' + key + '"]';
 const lessons = [
   {
     title: '先认出河流、村庄和风向',
-    text: '找到地图上标出的<b class="water-ink">河流</b>和<b class="village-ink">村庄</b>。再看顶部的<b>风向</b>：这次箭头向东，火更容易往画面右侧蔓延。点一下村屋，可以查看地形。',
+    text: '找到地图上标出的<b class="water-ink">河流</b>和<b class="village-ink">村庄</b>。再看左上角的<b>风向</b>：这次箭头向东，火更容易往画面右侧蔓延。点一下村屋，可以查看地形。',
     controls: ['#wind-field'],
   },
   {
@@ -26,18 +26,18 @@ const lessons = [
   },
   {
     title: '亲手启动两只钟',
-    text: '读图时，时间和火势都静止。点右侧<b>开始救援</b>，看顶部的<b>救援剩余时间</b>从 5:00 倒数。<b>下次蔓延</b>每到零，火场就更新一次，间隔 20 秒。',
+    text: '读图时，时间和火势都静止。点底部工具带右端的<b>开始救援</b>，看顶部的<b>救援剩余时间</b>从 5:00 倒数。<b>下次蔓延</b>每到零，火场就更新一次，间隔 20 秒。',
     controls: ['#start', '#timer-field', '#spread-field'],
   },
   {
     title: '用一支队伍扑救一格火',
-    text: '选<b>消防车</b>，点标出的明火，燃料会减少 4。密林可能还在烧。换<b>空降消防员</b>再点一次，队员 5 秒后落地，会扑灭整格。',
+    text: '在底部工具带选<b>消防车</b>，点标出的明火，燃料会减少 4。密林可能还在烧。换<b>空降消防员</b>再点一次，队员 5 秒后落地，会扑灭整格。',
     controls: [toolButton('truck'), toolButton('jumper')],
     tool: 'truck',
   },
   {
     title: '看清十字和直线的投放范围',
-    text: '<b>直升机</b>覆盖中心和上下左右。换成<b>灭火飞机</b>，金框会排成一条线；点<b>横向／纵向</b>就能转向。点击中心火格即可投放。',
+    text: '<b>直升机</b>覆盖中心和上下左右。换成<b>灭火飞机</b>，金框会排成一条线；点工具带上方的<b>横向／纵向</b>就能转向。点击中心火格即可投放。',
     controls: [toolButton('heli'), toolButton('plane'), '#orientation'],
     tool: 'heli',
   },
@@ -49,13 +49,13 @@ const lessons = [
   },
   {
     title: '打开商店，看着时钟补给',
-    text: '本次教学有 <b>300 枚练习金币</b>。开始救援后点<b>补给商店</b>，买一份队伍，核对金币和库存。商店里的两只钟仍会走，火也会继续蔓延。',
-    controls: ['#shop', '.stats', '.dialog p:first-of-type'],
+    text: '本次教学有 <b>300 枚练习金币</b>。开始救援后点工具带右端的<b>补给商店</b>，买一份队伍。右上角看金币，底部看库存。商店里的两只钟仍会走，火也会继续蔓延。',
+    controls: ['#shop', '#coin-field'],
   },
   {
     title: '看懂得分和结算',
     text: '主动扑灭一格得 <b>1 分</b>，金币另算。扑灭最后一格，或封住最后出口并在时限内等余火烧尽，都能获胜。未围堵就自然烧尽，或时间到仍有明火，都会失败。',
-    controls: ['.stats', '#timer-field', '.result-stats'],
+    controls: ['#score-field', '#coin-field', '#timer-field'],
   },
 ];
 
@@ -86,40 +86,32 @@ export default class TutorialScene extends MapScene {
     refreshTerrain(this, this.round.map.grid[ash[1]][ash[0]]);
     const panel = ui();
     panel.classList.add('training');
-    panel.insertAdjacentHTML(
-      'beforeend',
-      `
-      <div class="guide-map-tools"></div>
-      <div id="map-pins" aria-hidden="true"></div>
-      <section id="field-guide" aria-label="救援教学">
-        <div class="guide-meta"><span>救援教学 <b id="guide-count"></b></span><div><button id="retry-guide" data-action="again" hidden>重练本步</button><button data-action="menu">退出教学</button></div></div>
-        <h2 id="guide-title" tabindex="-1"></h2><p id="guide-text"></p>
-        <div class="guide-actions"><button data-action="prev">上一步</button><button class="primary" data-action="next"></button></div>
+    el('map-window').insertAdjacentHTML(
+      'afterbegin',
+      '<div id="map-pins" aria-hidden="true"></div>'
+    );
+    el('dispatch').insertAdjacentHTML(
+      'beforebegin',
+      `<section id="field-guide" class="sheet" aria-label="救援教学">
+        <div class="guide-copy"><div class="guide-meta">救援教学 <b id="guide-count"></b></div>
+        <h2 id="guide-title" tabindex="-1"></h2><p id="guide-text"></p></div>
+        <div class="guide-controls"><div class="guide-links"><button id="retry-guide" data-action="again" hidden>重练本步</button><button data-action="menu">退出教学</button></div>
+        <div class="guide-actions"><button data-action="prev">上一步</button><button class="primary" data-action="next"></button></div></div>
       </section>`
     );
-    panel
-      .querySelector('.guide-map-tools')
-      .append(panel.querySelector('.nav'), el('message'));
+    this.layout();
     this.drawLesson(false);
-    const observer = new ResizeObserver(() => this.layout());
-    observer.observe(el('field-guide'));
     this.events.on('render', this.positionPins, this);
     this.events.once('shutdown', () => {
-      observer.disconnect();
       this.events.off('render', this.positionPins, this);
       panel.classList.remove('training');
-      panel.style.removeProperty('--guide-height');
+      panel.style.removeProperty('--map-height');
     });
-  }
-
-  bottomInset() {
-    const height = el('field-guide')?.offsetHeight || 0;
-    ui().style.setProperty('--guide-height', height + 'px');
-    return height + 42;
   }
 
   layout() {
     super.layout(false);
+    ui().style.setProperty('--map-height', this.cameras.main.height + 'px');
     this.frameLesson();
   }
 
@@ -172,7 +164,7 @@ export default class TutorialScene extends MapScene {
           ? '点地图上的地块，查看地形。'
           : '点「开始救援」可以实操，也可以继续阅读。'
         : this.round.phase === 'active'
-          ? '练习进行中，可直接操作地图和调度台。'
+          ? '练习进行中，可从底部选队，再点地图投放。'
           : '本次练习已结算。'
     );
     if (
@@ -189,6 +181,13 @@ export default class TutorialScene extends MapScene {
     panel
       .querySelectorAll('.guide-target')
       .forEach((node) => node.classList.remove('guide-target'));
+    if (this.shop || this.round.phase === 'ended') {
+      const target = el('modal').querySelector(
+        this.shop ? '.dialog p:first-of-type' : '.result-stats'
+      );
+      target?.classList.add('guide-target');
+      return;
+    }
     const selectors = [...lessons[this.step].controls];
     if (this.step >= 2 && this.round.phase === 'reading')
       selectors.push('#start');
