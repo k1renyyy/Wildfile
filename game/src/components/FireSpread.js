@@ -28,7 +28,7 @@ export default class FireSpread {
       (wind === 'W' && nbr.x < src.x)
     );
   }
-  simulateFireStep() {
+  simulateFireStep(intensity = 1) {
     const sources = this.map.grid
       .flat()
       .filter((tile) => tile.burnStatus === 'burning');
@@ -52,7 +52,7 @@ export default class FireSpread {
         ];
         const chance =
           (base * 0.25 + wind + (tile.terrain === 'tree' ? 30 : 0)) * risk;
-        if (this.random() * 100 < chance) next.burnStatus = 'burning';
+        if (this.random() * 100 < chance * intensity) next.burnStatus = 'burning';
       }
       tile.fuel = Math.max(0, tile.fuel - 1);
       if (!tile.fuel) tile.burnStatus = 'burnt';

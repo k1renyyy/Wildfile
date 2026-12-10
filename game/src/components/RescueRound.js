@@ -1,9 +1,13 @@
 import FireSpread from './FireSpread.js';
 import Weather from './Weather.js';
-import { createMap } from './valley.js';
+import { generateValley } from './incident.js';
 
 export const LIMIT = 300000;
 export const STEP = 20000;
+const trainingRhythm = { interval: STEP, intensity: 1, label: '下次蔓延' };
+const opening = { interval: 22000, intensity: 1, label: '下次蔓延' };
+const gusts = { interval: 17000, intensity: 1, label: '阵风蔓延' };
+const lull = { interval: 24000, intensity: 0.5, label: '风缓蔓延' };
 export const TOOLS = {
   truck: {
     name: '消防车',
@@ -114,8 +118,8 @@ function isolatedTracts(map, fires, outside) {
 
 export class RescueRound {
   constructor({
-    map = createMap(),
     random = Math.random,
+    map = generateValley(random),
     initial = null,
     wind,
     viewWidth = 1280,
@@ -130,6 +134,7 @@ export class RescueRound {
       random
     );
     this.phase = 'reading';
+    this.rhythm = this.rhythmAt(0);
     this.score = 0;
     this.coins = 0;
     this.now = 0;
@@ -148,30 +153,47 @@ export class RescueRound {
     else this.seedFire();
   }
   seedFire() {
-    const options = [...exterior(this.map)]
-      .filter(
-        (t) =>
-          open(t) &&
-          t.x >= 3 &&
-          t.y >= 3 &&
-          t.x < this.map.width - 3 &&
-          t.y < this.map.height - 3
-      );
-    const origin = options[Math.floor(this.random() * options.length)];
-    const frontier = [origin],
-      fire = new Set(),
-      count = 13 + Math.floor(this.random() * 5);
-    while (frontier.length && fire.size < count) {
-      const i = Math.floor(this.random() * frontier.length),
-        [t] = frontier.splice(i, 1);
-      if (fire.has(t)) continue;
-      fire.add(t);
-      t.burnStatus = 'burning';
-      for (const [dx, dy] of around) {
-        const n = this.map.grid[t.y + dy]?.[t.x + dx];
-        if (open(n) && !fire.has(n)) frontier.push(n);
-      }
+    if (!this.map.fronts) {
+      const land = [...exterior(this.map)];
+      if (!land.length) return;
+      const start = land[Math.floor(this.random() * land.length)];
+      const connected = [...reachable(this.map, [start])];
+      const count = 13 + Math.floor(this.random() * 5);
+      for (const tile of connected.slice(0, count)) tile.burnStatus = 'burning';
+      return;
     }
+    for (const [index, front] of this.map.fronts.entries()) {
+      const count = [8, 15, 12][index] + Math.floor(this.random() * 3);
+      const candidates = front.sites
+        .map((p) => ({
+          tile: this.map.grid[p.y][p.x],
+          distance:
+            Math.hypot(p.x - front.x, p.y - front.y) + this.random() * 2,
+        }))
+        .sort((a, b) => a.distance - b.distance);
+      for (const { tile } of candidates.slice(0, count))
+        tile.burnStatus = 'burning';
+    }
+  }
+
+  rhythmAt(elapsed) {
+    if (!this.map.fronts) return trainingRhythm;
+    if (elapsed < 100000) return opening;
+    if (elapsed < 200000) return gusts;
+    return lull;
+  }
+
+  remainingBurnSteps() {
+    if (this.phase !== 'active') return Infinity;
+    let count = 0;
+    for (
+      let at = this.nextSpread;
+      at <= this.deadline;
+      at += this.rhythmAt(at - this.startAt).interval
+    ) {
+      count++;
+    }
+    return count;
   }
   get flames() {
     return this.map.grid.flat().filter((t) => t.burnStatus === 'burning');
@@ -182,7 +204,7 @@ export class RescueRound {
     this.startAt = now;
     this.now = now;
     this.deadline = now + LIMIT;
-    this.nextSpread = now + STEP;
+    this.nextSpread = now + this.rhythm.interval;
   }
   finish(result) {
     this.phase = 'ended';
@@ -202,9 +224,10 @@ export class RescueRound {
       while (this.pending[0]?.at === at && this.phase === 'active')
         this.apply(this.pending.shift());
       if (this.phase === 'active' && this.nextSpread === at) {
-        this.nextSpread += STEP;
         const before = this.flames;
-        this.spread.simulateFireStep();
+        this.spread.simulateFireStep(this.rhythm.intensity);
+        this.rhythm = this.rhythmAt(at - this.startAt);
+        this.nextSpread += this.rhythm.interval;
         const after = this.flames;
         this.events.push({
           type: 'spread',

@@ -3,7 +3,6 @@ import {
   RescueRound,
   TOOLS,
   LIMIT,
-  STEP,
   footprint,
   buildable,
 } from '../components/RescueRound.js';
@@ -71,8 +70,11 @@ export default class MapScene extends Phaser.Scene {
     this.flameSprites = new Map();
     this.terrainStates = new Map();
     this.lastSec = null;
+    this.focusIndex = -1;
+    this.gatePins = [];
     makeLandscape(this, this.round);
     this.preview = this.add.graphics().setDepth(9);
+    this.burnWarnings = this.add.graphics().setDepth(6);
     this.pendingMarks = this.add.graphics().setDepth(8);
     scenePage(
       this,
@@ -82,7 +84,7 @@ export default class MapScene extends Phaser.Scene {
             <div class="instruments sheet">
               <div class="field-name"><strong>野火</strong><small id="phase">读图准备</small></div>
               <span id="timer-field"><small>救援剩余时间</small><strong id="timer">5:00</strong></span>
-              <span id="spread-field"><small>下次蔓延</small><strong id="spread">20 秒</strong></span>
+              <span id="spread-field"><small id="spread-label">下次蔓延</small><strong id="spread">20 秒</strong></span>
               <span id="wind-field"><small>风向</small><strong>${windName[this.round.wind]}</strong></span>
             </div>
             <div class="totals sheet"><div class="stats">
@@ -124,6 +126,7 @@ export default class MapScene extends Phaser.Scene {
       </div><div id="modal"></div>`,
       (a, b) => this.act(a, b)
     );
+    if (this.round.map.fronts) this.addFrontControls();
     this.layout(true);
     const mapWindow = el('map-window');
     const observer = new ResizeObserver(() => {
@@ -137,7 +140,9 @@ export default class MapScene extends Phaser.Scene {
     observer.observe(mapWindow);
     this.syncMap();
     this.hud();
-    this.message('先观察火场，再开始救援。');
+    this.message(this.round.map.fronts
+      ? '点火区名巡查。村口靠近民居，两处河湾可借水岸封口。'
+      : '先观察火场，再开始救援。');
     this.input.on('wheel', (p, o, dx, dy) => this.zoom(dy > 0 ? -1 : 1));
     this.bindPanKeys();
     this.input.keyboard.on('keydown', (event) => {
@@ -185,6 +190,69 @@ export default class MapScene extends Phaser.Scene {
       document.removeEventListener('visibilitychange', visibility);
     });
   }
+  addFrontControls() {
+    const { fronts } = this.round.map;
+    const nav = document.createElement('nav');
+    nav.className = 'front-list sheet';
+    nav.setAttribute('aria-label', '火区巡查');
+    fronts.forEach((front, index) => {
+      const button = document.createElement('button');
+      button.dataset.action = 'front';
+      button.dataset.index = index;
+      button.innerHTML = front.name + ' <b></b>';
+      nav.append(button);
+    });
+    el('map-window').append(nav);
+    const layer = document.createElement('div');
+    layer.className = 'gate-layer';
+    el('map-window').append(layer);
+    for (const { gate } of fronts.filter((f) => f.gate)) {
+      const node = document.createElement('div');
+      node.className = 'gate-outline';
+      node.innerHTML = '<span>窄口</span>';
+      layer.append(node);
+      this.gatePins.push({ node, gate });
+    }
+    this.events.on('render', this.positionGates, this);
+    this.events.once('shutdown', () =>
+      this.events.off('render', this.positionGates, this)
+    );
+  }
+
+  positionGates() {
+    const c = this.cameras.main;
+    for (const { node, gate } of this.gatePins) {
+      const { x, y, vertical, size } = gate;
+      const p = c.matrix.transformPoint(
+        (x - (vertical ? 0 : 1)) * SIZE - c.scrollX,
+        (y - (vertical ? 1 : 0)) * SIZE - c.scrollY
+      );
+      node.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)';
+      node.style.width = SIZE * c.zoom * (vertical ? 1 : size) + 'px';
+      node.style.height = SIZE * c.zoom * (vertical ? size : 1) + 'px';
+    }
+  }
+
+  visitFront(index) {
+    const f = this.round.map.fronts[index];
+    const fires = this.round.flames.filter((t) => t.front === f);
+    const steps = this.round.remainingBurnSteps();
+    const risks = fires.filter((t) => t.fuel > steps);
+    const candidates = risks.length ? risks : fires;
+    const target = candidates.length
+      ? candidates.reduce((a, b) =>
+          Math.hypot(a.x - f.x, a.y - f.y) <= Math.hypot(b.x - f.x, b.y - f.y)
+            ? a
+            : b
+        )
+      : f;
+    const c = this.cameras.main;
+    c.panEffect.reset();
+    c.setZoom(Math.max(c.zoom, this.fit * 1.75));
+    this.updatePanBounds();
+    c.centerOn((target.x + 0.5) * SIZE, (target.y + 0.5) * SIZE);
+    this.focusIndex = index;
+  }
   bindPanKeys() {
     this.heldPanKeys = new Set();
     const lifetime = new AbortController();
@@ -225,18 +293,7 @@ export default class MapScene extends Phaser.Scene {
   panView(x, y, pixels) {
     const c = this.cameras.main;
     c.panEffect.reset();
-    if (this.panBoundsZoom !== c.zoom) {
-      // Bring even the first and last rows out from under the floating controls.
-      const top = this.topClearance / c.zoom;
-      const bottom = this.bottomClearance / c.zoom;
-      c.setBounds(
-        0,
-        -top,
-        this.round.map.width * SIZE,
-        this.round.map.height * SIZE + top + bottom
-      );
-      this.panBoundsZoom = c.zoom;
-    }
+    this.updatePanBounds();
     const distance = pixels / (c.zoom * Math.hypot(x, y));
     c.setScroll(
       c.clampX(c.scrollX + x * distance),
@@ -245,6 +302,23 @@ export default class MapScene extends Phaser.Scene {
     if (this.hover) {
       this.hover = this.under(this.input.activePointer);
       this.previewTarget();
+    }
+  }
+  updatePanBounds() {
+    const c = this.cameras.main;
+    if (this.panBoundsZoom !== c.zoom) {
+      // Bring even the first and last rows out from under the floating controls.
+      const top = this.topClearance / c.zoom;
+      const bottom = this.bottomClearance / c.zoom;
+      const width = this.round.map.width * SIZE;
+      const margin = Math.max(0, (c.displayWidth - width) / 2);
+      c.setBounds(
+        -margin,
+        -top,
+        width + 2 * margin,
+        this.round.map.height * SIZE + top + bottom
+      );
+      this.panBoundsZoom = c.zoom;
     }
   }
   under(p) {
@@ -276,13 +350,29 @@ export default class MapScene extends Phaser.Scene {
       this.round.map.width * SIZE,
       this.round.map.height * SIZE
     );
-    c.setZoom(this.fit * 1.34);
+    c.setZoom(
+      this.round.map.fronts
+        ? Math.max(
+            this.fit,
+            Math.min(w / (this.round.map.width * SIZE), this.fit * 1.45)
+          )
+        : this.fit * 1.34
+    );
+    if (this.round.map.fronts) this.updatePanBounds();
     c.centerOn(this.round.map.width * 32, this.round.map.height * 32);
-    this.focus(initial === true);
+    if (!this.round.map.fronts) this.focus(initial === true);
   }
   focus(animate = false) {
     const fire = this.round.flames;
     if (!fire.length) return;
+    const { fronts } = this.round.map;
+    if (fronts) {
+      for (let i = 1; i <= fronts.length; i++) {
+        const index = (this.focusIndex + i) % fronts.length;
+        if (fire.some((t) => t.front === fronts[index]))
+          return this.visitFront(index);
+      }
+    }
     const x = (fire.reduce((a, t) => a + t.x + 0.5, 0) / fire.length) * SIZE,
       y = (fire.reduce((a, t) => a + t.y + 0.5, 0) / fire.length) * SIZE;
     const c = this.cameras.main;
@@ -295,6 +385,7 @@ export default class MapScene extends Phaser.Scene {
     c.setZoom(
       Phaser.Math.Clamp(c.zoom + dir * this.fit * 0.2, this.fit, this.fit * 3)
     );
+    this.updatePanBounds();
   }
   act(action, button) {
     const r = this.round;
@@ -345,6 +436,7 @@ export default class MapScene extends Phaser.Scene {
     if (action === 'tool') this.tool = button.dataset.key;
     if (action === 'horizontal' || action === 'vertical')
       this.vertical = action === 'vertical';
+    if (action === 'front') this.visitFront(Number(button.dataset.index));
     if (action === 'focus') this.focus(true);
     if (action === 'plus' || action === 'minus')
       this.zoom(action === 'plus' ? 1 : -1);
@@ -382,7 +474,15 @@ export default class MapScene extends Phaser.Scene {
       if (e.type === 'spread') {
         this.syncMap();
         if (e.newFire) sound.play('ignite');
-        this.message('火势已更新 · 注意顺风一侧。');
+        const steps = this.round.remainingBurnSteps();
+        const urgent =
+          this.round.map.fronts &&
+          this.round.flames.some((t) => t.fuel > steps);
+        this.message(
+          urgent
+            ? '时钟标记的火格会烧过时限。点对应火区定位，优先扑救。'
+            : '火势已更新 · 注意顺风一侧。'
+        );
       }
       if (e.type === 'line') {
         this.syncMap();
@@ -454,7 +554,7 @@ export default class MapScene extends Phaser.Scene {
   clocks() {
     const r = this.round,
       time = r.phase === 'reading' ? LIMIT : r.deadline - r.now,
-      spread = r.phase === 'reading' ? STEP : r.nextSpread - r.now;
+      spread = r.phase === 'reading' ? r.rhythm.interval : r.nextSpread - r.now;
     const a = clock(time),
       b = Math.ceil(spread / 1000) + ' 秒';
     el('timer').textContent = a;
@@ -479,6 +579,34 @@ export default class MapScene extends Phaser.Scene {
     el('score').textContent = r.score;
     el('coins').textContent = r.coins;
     if (this.shop) el('shop-coins').textContent = r.coins;
+    if (r.map.fronts) {
+      const fires = r.flames;
+      const steps = r.remainingBurnSteps();
+      const risks = fires.filter((t) => t.fuel > steps);
+      const g = this.burnWarnings;
+      g.clear();
+      for (const t of risks) {
+        const x = (t.x + 0.81) * SIZE,
+          y = (t.y + 0.24) * SIZE;
+        g.fillStyle(0x6e3422).fillCircle(x, y, 10);
+        g.lineStyle(2, 0xffe5a6).strokeCircle(x, y, 9);
+        g.lineBetween(x, y - 5, x, y);
+        g.lineBetween(x, y, x + 4, y + 2);
+      }
+      for (const button of document.querySelectorAll('.front-list button')) {
+        const group = fires.filter(
+          (t) => t.front === r.map.fronts[Number(button.dataset.index)]
+        );
+        const urgent = group.filter((t) => t.fuel > steps).length;
+        button.classList.toggle('urgent', urgent > 0);
+        button.querySelector('b').textContent = group.length
+          ? (group.every((t) => r.covered.has(t)) ? '已围 ' : '') +
+            group.length +
+            (urgent ? ' · 需扑 ' + urgent : '')
+          : '已清';
+      }
+      el('spread-label').textContent = r.rhythm.label;
+    }
     el('phase').textContent = {
       reading: '读图准备',
       active: '救援进行中',

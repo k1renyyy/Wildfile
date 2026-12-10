@@ -1,62 +1,124 @@
 import { it, expect } from 'vitest';
-import { createMap, VALLEY } from '../src/components/valley.js';
-import { RescueRound } from '../src/components/RescueRound.js';
-it('按固定行列构建地图，河流、林地、村庄逐格相同', () => {
-  const a = createMap(),
-    b = createMap();
-  expect(a.grid.length).toBe(VALLEY.length);
-  expect(a.width).toBe(26);
-  expect(a.grid).toEqual(b.grid);
-  expect(new Set(a.grid.flat().map((t) => t.terrain))).toEqual(
-    new Set(['tree', 'shrub', 'grass', 'water', 'grass-house'])
-  );
-  a.grid[0][0].fuel = 0;
-  expect(b.grid[0][0].fuel).toBe(6);
-});
-it('不同随机源产生不同火场与风向，初始明火四邻相连', () => {
-  const make = (seed) => {
-    let n = seed;
-    return () => {
-      n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
-      return n / 4294967296;
-    };
+import { createMap } from '../src/components/valley.js';
+import { RescueRound, LIMIT } from '../src/components/RescueRound.js';
+
+function randomFrom(seed) {
+  return () => {
+    let n = (seed += 0x6d2b79f5);
+    n = Math.imul(n ^ (n >>> 15), n | 1);
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
   };
-  const a = new RescueRound({ random: make(1) }),
-    b = new RescueRound({ random: make(1000) });
-  expect(a.wind).not.toBe(b.wind);
-  expect(a.flames.map((t) => [t.x, t.y])).not.toEqual(
-    b.flames.map((t) => [t.x, t.y])
-  );
-  const visited = new Set([a.flames[0]]);
-  for (const t of visited)
-    for (const n of a.spread.getNeighbors(t.x, t.y)) {
-      const tile = a.map.grid[n.y][n.x];
-      if (tile.burnStatus === 'burning') visited.add(tile);
-    }
-  expect(visited.size).toBe(a.flames.length);
-  expect(visited.size).toBeGreaterThan(5);
+}
+
+const round = (seed) => new RescueRound({ random: randomFrom(seed) });
+const layout = (map) =>
+  map.grid.map((row) => row.map((t) => t.terrain).join('/')).join('\n');
+const burning = (r) => r.flames.map((t) => [t.x, t.y, t.fuel]);
+
+it('正式地图由种子重现，地形、火点及风向均可复核，新局重建地块', () => {
+  const a = round(128),
+    b = round(128);
+  expect([a.map.width, a.map.height]).toEqual([44, 30]);
+  expect(layout(b.map)).toBe(layout(a.map));
+  expect(burning(b)).toEqual(burning(a));
+  expect(b.wind).toBe(a.wind);
+  expect(
+    new Set(Array.from({ length: 12 }, (_, i) => layout(round(i).map))).size
+  ).toBe(12);
+  const target = a.flames[0];
+  target.fuel = 0;
+  expect(b.map.grid[target.y][target.x].fuel).toBeGreaterThan(0);
 });
-it('风向箭头和四邻顺风判定一致', () => {
-  const a = new RescueRound();
+
+it('教学沿用独立地形，河流、村屋和实操出口仍在固定坐标', () => {
+  const map = createMap();
+  expect([map.width, map.height]).toEqual([26, 17]);
+  expect(map.grid[5][9].terrain).toBe('water');
+  expect(map.grid[3][15].terrain).toBe('grass-house');
+  expect(map.grid[5][11].fuel).toBeGreaterThan(0);
+});
+
+it('随机的三个火区均可作业，两个真实陆桥各能独立封口，村口仍需扑救', () => {
+  const directions = new Set();
+  for (let seed = 0; seed < 150; seed++) {
+    const r = round(seed);
+    expect(r.flames.length).toBeGreaterThanOrEqual(35);
+    expect(r.flames.length).toBeLessThanOrEqual(41);
+    const start = burning(r);
+    r.advance(60000);
+    expect(burning(r)).toEqual(start);
+    r.start(60000);
+    const [town, ...bends] = r.map.fronts;
+    expect(r.map.grid[town.y][town.x].terrain).toBe('grass-house');
+    let now = 60000;
+    for (const f of bends) {
+      const g = f.gate;
+      directions.add(g.vertical);
+      expect(r.deploy('crew', g.x, g.y, g.vertical, now)).toBe('');
+      r.advance((now += 3000));
+      expect(r.events.at(-1).sealed).toBe(true);
+      const enclosed = f.sites
+        .map((p) => r.map.grid[p.y][p.x])
+        .filter((t) => t.burnStatus === 'burning');
+      expect(enclosed.length).toBeGreaterThan(0);
+      expect(enclosed.every((t) => r.covered.has(t))).toBe(true);
+    }
+    const exposed = r.flames.filter((t) => !r.covered.has(t));
+    expect(exposed.length).toBeGreaterThanOrEqual(8);
+    expect(exposed.length).toBeLessThanOrEqual(10);
+    expect(r.coins).toBe(0);
+  }
+  expect(directions.size).toBe(2);
+});
+
+it('阵风和回落在实际蔓延轮次切换，低帧率与逐轮推进得出相同结算', () => {
+  const a = round(8),
+    b = round(8);
+  a.start(0);
+  b.start(0);
+  expect(a.nextSpread).toBe(22000);
+  a.advance(110000);
+  expect([a.rhythm.label, a.nextSpread]).toEqual(['阵风蔓延', 127000]);
+  a.advance(212000);
+  expect([a.rhythm.label, a.rhythm.intensity, a.nextSpread]).toEqual([
+    '风缓蔓延',
+    0.5,
+    236000,
+  ]);
+  a.advance(LIMIT);
+  b.advance(LIMIT);
+  expect([a.result, a.now, burning(a)]).toEqual([b.result, b.now, burning(b)]);
+});
+
+it('风向箭头与四邻顺风判定一致', () => {
+  const r = round(3);
   for (const [wind, dx, dy] of [
     ['N', 0, -1],
     ['E', 1, 0],
     ['S', 0, 1],
     ['W', -1, 0],
   ]) {
-    a.spread.weather.windDirection = wind;
+    r.spread.weather.windDirection = wind;
     expect(
-      a.spread.isTileDownwind({ x: 4, y: 4 }, { x: 4 + dx, y: 4 + dy })
+      r.spread.isTileDownwind({ x: 4, y: 4 }, { x: 4 + dx, y: 4 + dy })
     ).toBe(true);
     expect(
-      a.spread.isTileDownwind({ x: 4, y: 4 }, { x: 4 - dx, y: 4 - dy })
+      r.spread.isTileDownwind({ x: 4, y: 4 }, { x: 4 - dx, y: 4 - dy })
     ).toBe(false);
   }
 });
-it('遍历抽取区间，开局均为连续多格火场，排除单格河心岛',()=>{
- for(let i=0;i<450;i++){
-  const r=new RescueRound({wind:'E',random:()=>(i+.5)/450});
-  expect(r.flames.length).toBeGreaterThanOrEqual(13);
-  expect(r.map.grid[10][11].burnStatus).toBe('unburned');
- }
+
+it('慢燃预警按五分钟内真正能烧的轮次数判断，计入截止时刻整点', () => {
+  const r = round(17);
+  expect(r.remainingBurnSteps()).toBe(Infinity);
+  r.start(0);
+  const pulses = [];
+  for (let at = 22000; at <= LIMIT; at += r.rhythmAt(at).interval) pulses.push(at);
+  for (const at of [0, 110000, 212000, 260000, 284000]) {
+    r.advance(at);
+    expect(r.remainingBurnSteps()).toBe(pulses.filter(t => t > at).length);
+  }
+  r.nextSpread = LIMIT;
+  expect(r.remainingBurnSteps()).toBe(1);
 });

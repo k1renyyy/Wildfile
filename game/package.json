@@ -7,6 +7,7 @@
     "start": "webpack serve --config webpack.config.dev.js",
     "build": "webpack --config webpack.config.prod.js",
     "test": "vitest",
+    "measure:pacing": "node tests/measure-pacing.mjs",
     "verify:scenes": "webpack serve --config tests/browser/webpack.config.js"
   },
   "dependencies": {
